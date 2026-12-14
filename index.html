@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SteelCalc</title>
+<style>
+*{box-sizing:border-box}body{background:#eef3f6;color:#142c40;font:16px system-ui;margin:0}
+main{max-width:1050px;margin:auto;padding:4vw 3vw}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{letter-spacing:-1px}h1 span{color:#00796c}article,section{background:white;padding:22px;border-radius:14px;margin:16px 0}
+section{background:#132f44;color:white}strong{font-size:32px;color:#81edd0;font-variant-numeric:tabular-nums}
+input,select,button{padding:10px;border:1px solid #ccd8df;border-radius:7px;background:white;color:inherit;font:inherit;max-width:100%}
+button{cursor:pointer;color:#006e61;font-weight:600}button:hover{background:#d9faf2}button:disabled{opacity:.5;cursor:default}
+label{font-size:14px;color:#486073;display:block}input,select{display:block;margin-top:6px;width:100%;color:#132f44}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:12px}
+p{color:#526879;line-height:1.65;font-size:14px}small{color:#a52a19}footer{margin-top:16px}#add{background:#00796c;color:white}
+</style>
+<main>
+<header><h1>Steel<span>Calc</span></h1><button id="lang"></button></header>
+<section><div><div id="caption"></div><strong id="total"></strong></div><button id="export"></button></section>
+<div id="rows"></div><button id="add"></button><p id="note"></p>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+let en=false
+const t=(zh,english)=>en?english:zh
+const types=[
+ ['钢板','Plate',['宽度','Width'],['厚度','Thickness']],
+ ['圆管','Round tube',['外径','OD'],['壁厚','Wall']],
+ ['角钢','Angle',['边长 A','Leg A'],['边长 B','Leg B'],['厚度','Thickness']],
+ ['H 型钢','H-beam',['总高','Height'],['翼缘宽','Width'],['腹板厚','Web'],['翼缘厚','Flange']]
+]
+const rows=[]
+const fresh=()=>({kind:0,d:[],length:'',qty:'1'})
+function area(k,[a,b,c,d]){
+ switch(k){
+ case 0:return a*b
+ case 1:return a>2*b?Math.PI*b*(a-b):0
+ case 2:return c<Math.min(a,b)?(a+b-c)*c:0
+ case 3:return a>2*d&&b>c?2*b*d+(a-2*d)*c:0
+ }
+}
+function mass(r){
+ const values=[...r.d,r.length,r.qty].map(Number)
+ if(!values.every(x=>Number.isFinite(x)&&x>0)||!Number.isSafeInteger(+r.qty))return 0
+ const m=area(r.kind,r.d.map(Number))*r.length*r.qty*0.00785
+ return Number.isFinite(m)&&m>0?m:0
+}
+function update(){
+ let total=0,ok=rows.length>0
+ rows.forEach((r,i)=>{
+  const m=mass(r)
+  total+=m
+  if(!m)ok=false
+  el('m'+i).textContent=m?m.toFixed(3)+' kg':t('请补全或检查尺寸和数量','Check dimensions and quantity')
+ })
+ ok=ok&&Number.isFinite(total)
+ el('total').textContent=ok?total.toFixed(3)+' kg':'— kg'
+ el('export').disabled=!ok
+ return total
+}
+function render(){
+ document.documentElement.lang=en?'en':'zh'
+ el('lang').textContent=t('English','中文')
+ el('caption').textContent=t('预估总重','Estimated total')
+ el('add').textContent=t('＋ 添加规格','＋ Add item')
+ el('export').textContent=t('导出 Excel','Export to Excel')
+ el('note').textContent=t('截面尺寸单位为 mm，长度单位为 m。按 7,850 kg/m³ 估算，未计圆角、斜度、镀层及公差。刷新前请导出保存。','Section dimensions in mm, length in m. Density 7,850 kg/m³. Excludes fillets, taper, coatings and tolerances. Export before refreshing.')
+ el('rows').replaceChildren()
+ rows.forEach((r,i)=>{
+  const box=document.createElement('article')
+  box.innerHTML='<div class="grid"><label>'+t('类型','Section')+'<select></select></label></div><footer><b id="m'+i+'"></b><button>'+t('删除','Remove')+'</button></footer>'
+  el('rows').append(box)
+  const select=box.querySelector('select')
+  types.forEach((s,j)=>select.add(new Option(s[+en],j,false,j===r.kind)))
+  select.onchange=()=>{r.kind=+select.value;r.d=[];render()}
+  box.querySelector('button').onclick=()=>{rows.splice(i,1);render()}
+  function field(title,obj,key,step='any'){
+   const label=document.createElement('label'),input=document.createElement('input')
+   label.textContent=title
+   input.type='number';input.min='0';input.step=step;input.value=obj[key]??''
+   input.oninput=()=>{obj[key]=input.value;update()}
+   label.append(input);box.firstChild.append(label)
+  }
+  types[r.kind].slice(2).forEach((pair,j)=>field(pair[+en]+' (mm)',r.d,j))
+  field(t('长度','Length')+' (m)',r,'length')
+  field(t('数量','Qty'),r,'qty','1')
+ })
+ update()
+}
+el('lang').onclick=()=>{en=!en;render()}
+el('add').onclick=()=>{rows.push(fresh());render()}
+el('export').onclick=()=>{
+ const table=[[t('类型','Section'),t('尺寸 (mm)','Dimensions (mm)'),t('长度 (m)','Length (m)'),t('数量','Qty'),t('重量 (kg)','Mass (kg)')]]
+ for(const r of rows)table.push([types[r.kind][+en],r.d.map((v,i)=>types[r.kind][i+2][+en]+' '+Number(v)).join(' / '),+r.length,+r.qty,mass(r)])
+ table.push([t('合计','Total'),'','','',update()])
+ const ns='urn:schemas-microsoft-com:office:spreadsheet'
+ const xml='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="'+ns+'" xmlns:ss="'+ns+'"><Worksheet ss:Name="SteelCalc"><Table><Column ss:Width="90"/><Column ss:Width="300"/><Column ss:Width="110" ss:Span="2"/>'+
+ table.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="'+(typeof v==='number'?'Number':'String')+'">'+v+'</Data></Cell>').join('')+'</Row>').join('')+'</Table></Worksheet></Workbook>'
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([xml],{type:'application/xml'}));a.download='SteelCalc.xml';a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+el('add').click()
+</script></html>
